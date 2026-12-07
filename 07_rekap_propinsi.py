@@ -1,105 +1,124 @@
-# 06_rekap_provinsi.py
+# 07_rekap_propinsi.py
 import os
 import io
 import pandas as pd
 import streamlit as st
+from typing import Callable
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Engine
 import matplotlib.pyplot as plt
 
-# ========================= KONFIGURASI HALAMAN =========================
+# =========================
+# KONFIGURASI HALAMAN
+# =========================
 st.set_page_config(
-    page_title="Rekapitulasi berdasarkan Provinsi",
-    page_icon="🗺️",
+    page_title="Rekapitulasi Pasien per Provinsi",
+    page_icon="📊",
     layout="wide"
 )
-st.title("🗺️ Rekapitulasi berdasarkan Provinsi")
+st.title("📊 Rekapitulasi Jumlah Pasien per Provinsi")
 st.markdown(
     "Halaman ini menampilkan **rekapitulasi jumlah pasien per provinsi** "
-    "berdasarkan kolom `pwh.province` pada tabel **pwh.patients**."
+    "berdasarkan kolom `province` pada tabel **pwh.patients**."
 )
 
-# ========================= KONEKSI DATABASE =========================
-def _resolve_db_url() -> str:
+# =========================
+# UTIL KONEKSI (dual-mode)
+# =========================
+def _build_query_runner() -> Callable[[str], pd.DataFrame]:
+    """
+    Mencoba koneksi via st.connection (Streamlit native) terlebih dahulu.
+    Jika gagal, fallback ke SQLAlchemy engine standar menggunakan DATABASE_URL.
+    """
     try:
-        sec = st.secrets.get("DATABASE_URL", "")
-        if sec:
-            return sec
+        conn = st.connection("postgresql", type="sql")
+        def _run_query_streamlit(sql: str) -> pd.DataFrame:
+            return conn.query(sql, ttl=0)
+        _ = _run_query_streamlit("SELECT 1 as ok;")
+        return _run_query_streamlit
     except Exception:
         pass
-    env = os.environ.get("DATABASE_URL")
-    if env:
-        return env
-    st.error("DATABASE_URL tidak ditemukan. Atur di `.streamlit/secrets.toml` atau environment variable.")
-    st.stop()
 
-@st.cache_resource(show_spinner="🔌 Menghubungkan ke database...")
-def get_engine(dsn: str) -> Engine:
-    try:
-        engine = create_engine(dsn, pool_pre_ping=True)
-        with engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
-        return engine
-    except Exception as e:
-        st.error(f"Gagal terhubung ke database: {e}")
+    db_url = st.secrets.get("DATABASE_URL", os.getenv("DATABASE_URL", ""))
+    if not db_url:
+        st.error("❌ Koneksi DB tidak dikonfigurasi. Set 'connections.postgresql' di secrets.toml atau 'DATABASE_URL' di secrets.")
         st.stop()
 
-# ========================= QUERY DATA =========================
-def _fetch_count_by_column(engine: Engine, column: str) -> pd.DataFrame:
-    q = text(f"""
-        SELECT
-            COALESCE(NULLIF(TRIM({column}::text), ''), 'Unknown') AS province,
-            COUNT(*)::int AS jumlah
-        FROM pwh.patients
-        GROUP BY 1
-        ORDER BY jumlah DESC, province ASC;
-    """)
+    engine = create_engine(db_url, pool_pre_ping=True)
+
+    def _run_query_engine(sql: str) -> pd.DataFrame:
+        with engine.connect() as con:
+            return pd.read_sql(text(sql), con)
+
     try:
-        with engine.connect() as conn:
-            df = pd.read_sql(q, conn)
-        total = int(df["jumlah"].sum()) if not df.empty else 0
-        df["persentase"] = (df["jumlah"] / total * 100).round(2) if total > 0 else 0.0
-        return df
+        _ = _run_query_engine("SELECT 1 as ok;")
     except Exception as e:
-        st.error(f"Gagal mengambil data: {e}")
-        return pd.DataFrame(columns=["province", "jumlah", "persentase"])
+        st.error(f"Gagal koneksi ke Database: {e}")
+        st.stop()
 
-def _to_excel_bytes(df: pd.DataFrame, sheet_name: str = "Rekap_Provinsi") -> bytes:
-    output = io.BytesIO()
-    with pd.ExcelWriter(output, engine="openpyxl") as writer:
-        df.to_excel(writer, sheet_name=sheet_name, index=False)
-    return output.getvalue()
+    return _run_query_engine
 
-# ========================= PLOTTING =========================
+run_query = _build_query_runner()
+
+# =========================
+# DATA REKAP
+# =========================
+def load_rekap_provinsi() -> pd.DataFrame:
+    """
+    Mengambil seluruh jumlah pasien per provinsi tanpa pemotongan Top-N
+    agar total agregasi identik dengan jumlah keseluruhan baris di pwh.patients.
+    """
+    sql = """
+        SELECT
+            COALESCE(NULLIF(TRIM(province::text), ''), 'Tanpa Provinsi') AS provinsi,
+            COUNT(*)::int AS jumlah_pasien
+        FROM
+            pwh.patients
+        GROUP BY
+            1
+        ORDER BY
+            jumlah_pasien DESC, provinsi ASC;
+    """
+    df = run_query(sql)
+
+    if not df.empty:
+        df["provinsi"] = df["provinsi"].astype(str).str.strip()
+        total = int(df["jumlah_pasien"].sum())
+        df["persentase"] = (df["jumlah_pasien"] / total * 100).round(2) if total > 0 else 0.0
+    else:
+        df = pd.DataFrame(columns=["provinsi", "jumlah_pasien", "persentase"])
+
+    return df.rename(columns={
+        "provinsi": "Provinsi",
+        "jumlah_pasien": "Jumlah Pasien",
+        "persentase": "Persentase"
+    })
+
+# =========================
+# PLOTTING
+# =========================
 def plot_bar_with_labels(df: pd.DataFrame) -> plt.Figure:
     """
     Membuat bar chart dengan label jumlah di atas setiap batang.
     """
     fig, ax = plt.subplots(figsize=(14, 7))
-    df_sorted = df.sort_values(by="jumlah", ascending=False).reset_index(drop=True)
+    df_sorted = df.sort_values(by="Jumlah Pasien", ascending=False).reset_index(drop=True)
 
-    # Gambar bar
-    bars = ax.bar(df_sorted["province"].astype(str), df_sorted["jumlah"])
+    bars = ax.bar(df_sorted["Provinsi"].astype(str), df_sorted["Jumlah Pasien"])
 
-    # Judul & axis
     ax.set_title("Distribusi Pasien per Provinsi", fontsize=16)
     ax.set_xlabel("Provinsi", fontsize=12)
-    ax.set_ylabel("Jumlah", fontsize=12)
+    ax.set_ylabel("Jumlah Pasien", fontsize=12)
 
-    # Label sumbu-X miring agar muat
     ax.tick_params(axis='x', labelrotation=45)
     for lbl in ax.get_xticklabels():
         lbl.set_ha('right')
 
-    # Tambahkan label jumlah di atas setiap batang
-    # (matplotlib >= 3.4 memiliki bar_label)
     try:
-        ax.bar_label(bars, labels=[str(v) for v in df_sorted["jumlah"]], padding=3)
+        ax.bar_label(bars, labels=[str(int(v)) for v in df_sorted["Jumlah Pasien"]], padding=3)
     except Exception:
-        # fallback manual jika bar_label tidak tersedia
-        for rect, val in zip(bars, df_sorted["jumlah"]):
+        for rect, val in zip(bars, df_sorted["Jumlah Pasien"]):
             ax.annotate(
-                f"{val}", 
+                f"{int(val)}",
                 xy=(rect.get_x() + rect.get_width() / 2, rect.get_height()),
                 xytext=(0, 3),
                 textcoords="offset points",
@@ -109,47 +128,79 @@ def plot_bar_with_labels(df: pd.DataFrame) -> plt.Figure:
     fig.tight_layout()
     return fig
 
-# ========================= MAIN =========================
-db_url = _resolve_db_url()
-engine = get_engine(db_url)
+# =========================
+# SIDEBAR OPSI
+# =========================
+st.sidebar.header("⚙️ Opsi Tampilan")
+min_count = st.sidebar.number_input("Filter minimum jumlah pasien", min_value=0, value=0, step=1)
+chart_top_n = st.sidebar.slider("Jumlah provinsi pada grafik batang", min_value=5, max_value=40, value=20, step=1)
 
-df_prov = _fetch_count_by_column(engine, "province")
-
+# =========================
+# PROSES DATA UTAMA
+# =========================
+df_prov = load_rekap_provinsi()
 if df_prov.empty:
-    st.warning("Tidak ada data yang dapat ditampilkan.")
+    st.warning("Data pasien tidak ditemukan di database.")
     st.stop()
 
-# Kontrol di area utama (hanya jumlah Top-N)
-top_n = st.number_input(
-    "Tampilkan Top-N Provinsi (berdasarkan jumlah pasien)",
-    min_value=1,
-    max_value=50,
-    value=20,
-    step=1
-)
+# Filter minimum jumlah pasien (default 0 = tampilkan semua agar total = 3640)
+df_filtered = df_prov.copy()
+if min_count > 0:
+    df_filtered = df_filtered[df_filtered["Jumlah Pasien"] >= min_count].copy()
 
-df_top = df_prov.head(top_n)
+total_pasien_real = int(df_filtered["Jumlah Pasien"].sum())
+total_persentase = round(float(df_filtered["Persentase"].sum()), 2)
 
-st.subheader("📊 Tabel Rekap Provinsi")
+# =========================
+# TAMPILAN: TABEL
+# =========================
+st.subheader(f"📋 Rekap Per Provinsi (Total Pasien: {total_pasien_real})")
+
+df_to_show = df_filtered[["Provinsi", "Jumlah Pasien", "Persentase"]].sort_values(
+    by=["Jumlah Pasien", "Provinsi"], ascending=[False, True]
+).copy()
+
+# Tambahkan kolom nomor urut (1..N)
+df_to_show.insert(0, "No", range(1, len(df_to_show) + 1))
+
+# Tambahkan baris TOTAL di bagian paling bawah tabel
+row_total = pd.DataFrame([{
+    "No": None,
+    "Provinsi": "TOTAL",
+    "Jumlah Pasien": total_pasien_real,
+    "Persentase": 100.00 if min_count == 0 else total_persentase
+}])
+df_to_show = pd.concat([df_to_show, row_total], ignore_index=True)
+df_to_show["No"] = df_to_show["No"].astype("Int64")
+
 st.dataframe(
-    df_top.rename(columns={"province": "Provinsi", "jumlah": "Jumlah", "persentase": "Persentase"})
-          .style.format({"Persentase": "{:.2f}%"}),
+    df_to_show.style.format({"Persentase": "{:.2f}%"}),
     use_container_width=True,
     hide_index=True
 )
 
-st.download_button(
-    "📥 Download Rekap Provinsi (Excel)",
-    data=_to_excel_bytes(df_top.rename(columns={
-        "province": "Provinsi", "jumlah": "Jumlah", "persentase": "Persentase"})),
-    file_name="rekap_provinsi.xlsx",
-    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-)
+# =========================
+# DOWNLOAD EXCEL
+# =========================
+if not df_to_show.empty:
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        df_to_show.to_excel(writer, index=False, sheet_name="Rekap Provinsi")
+    buffer.seek(0)
 
-st.markdown(" ")
-st.pyplot(plot_bar_with_labels(df_top))
+    st.download_button(
+        label="📥 Download Rekap Provinsi (Excel)",
+        data=buffer,
+        file_name="rekap_pasien_per_provinsi_lengkap.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+# =========================
+# TAMPILAN: GRAFIK BATANG
+# =========================
+st.subheader("📊 Grafik Persebaran per Provinsi")
+df_chart = df_filtered.head(chart_top_n)
+st.pyplot(plot_bar_with_labels(df_chart))
 
 st.markdown("---")
-st.caption(
-    "Sumber data: **pwh.patients** (kolom `province`). Nilai kosong dipetakan otomatis ke **'Unknown'**."
-)
+st.caption("Sumber: Database PWH (Tabel `pwh.patients`, kolom `province`). Nilai kosong dipetakan ke **'Tanpa Provinsi'**.")
