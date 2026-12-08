@@ -258,7 +258,7 @@ FULL_MENU_ITEMS = {
     "📋 Tampil Data": "01a_tampil_data.py",
     "📊 Rekapitulasi per Kelompok Usia": "02_rekap_pwh.py",
     "🚻 Rekapitulasi per Jenis Kelamin": "03_rekap_gender.py",
-    "🏥 RS Perawatan Hemofilia": "04_rs_hemofilia.py",
+    "🏥 RS Perawatan Hemofilia": "04a_rs_perawatan_hemofilia.py",
     "📚 Rekap Pendidikan & Pekerjaan": "05_rekap_pend_pekerjaan.py",
     "🗺️ Distribusi Hemofilia per Cabang": "06_distribusi_pasien.py",
     "🗺️ Rekapitulasi per Provinsi (Berdasarkan Domisili)": "07_rekap_propinsi.py",
