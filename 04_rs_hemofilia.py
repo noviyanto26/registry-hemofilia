@@ -157,6 +157,7 @@ COL_ALIAS = {
     "tipe_rs": "Tipe RS",
     "terdapat_dokter_hematologi": "Terdapat Dokter Hematologi",
     "terdapat_tim_terpadu_hemofilia": "Terdapat Tim Terpadu Hemofilia",
+    "keterangan": "Keterangan",
 }
 DISPLAY_COL_ORDER = [
     "no",
@@ -165,14 +166,15 @@ DISPLAY_COL_ORDER = [
     "tipe_rs",
     "terdapat_dokter_hematologi",
     "terdapat_tim_terpadu_hemofilia",
+    "keterangan",
 ]
 
 def alias_for_display(df: pd.DataFrame) -> pd.DataFrame:
     """
     Menyiapkan DataFrame untuk tampilan:
-    1. Memilih kolom yang ingin ditampilkan.
-    2. Menerjemahkan nilai boolean (True/False) menjadi 'Ada'/'Tidak Ada'.
-    3. Mengubah nama kolom menggunakan dictionary alias.
+1. Memilih kolom yang ingin ditampilkan.
+2. Menerjemahkan nilai boolean (True/False) menjadi 'Ada'/'Tidak Ada'.
+3. Mengubah nama kolom menggunakan dictionary alias.
     """
     cols = [c for c in DISPLAY_COL_ORDER if c in df.columns]
     view = df[cols].copy() if cols else df.copy()
