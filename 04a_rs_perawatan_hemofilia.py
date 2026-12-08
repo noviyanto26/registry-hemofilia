@@ -80,8 +80,6 @@ DISPLAY_COL_ORDER = [
 def alias_for_display(df: pd.DataFrame) -> pd.DataFrame:
     cols = [c for c in DISPLAY_COL_ORDER if c in df.columns]
     view = df[cols].copy() if cols else df.copy()
-    if "keterangan" in view.columns:
-        view["keterangan"] = view["keterangan"].fillna("-")
     return view.rename(columns={k: v for k, v in COL_ALIAS.items() if k in view.columns})
 
 # --- TAMPILAN APLIKASI ---
