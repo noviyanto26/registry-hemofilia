@@ -65,6 +65,7 @@ COL_ALIAS = {
     "tipe_rs": "Tipe RS",
     "terdapat_dokter_hematologi": "Terdapat Dokter Hematologi",
     "terdapat_tim_terpadu_hemofilia": "Terdapat Tim Terpadu Hemofilia",
+    "keterangan": "Keterangan",
 }
 DISPLAY_COL_ORDER = [
     "no",
@@ -73,11 +74,14 @@ DISPLAY_COL_ORDER = [
     "tipe_rs",
     "terdapat_dokter_hematologi",
     "terdapat_tim_terpadu_hemofilia",
+    "keterangan",
 ]
 
 def alias_for_display(df: pd.DataFrame) -> pd.DataFrame:
     cols = [c for c in DISPLAY_COL_ORDER if c in df.columns]
     view = df[cols].copy() if cols else df.copy()
+    if "keterangan" in view.columns:
+        view["keterangan"] = view["keterangan"].fillna("-")
     return view.rename(columns={k: v for k, v in COL_ALIAS.items() if k in view.columns})
 
 # --- TAMPILAN APLIKASI ---
