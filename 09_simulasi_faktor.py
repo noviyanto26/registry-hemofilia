@@ -27,6 +27,29 @@ st.markdown(
 
 
 # ==============================================================================
+# HELPER FORMAT ANGKA INDONESIA (PEMISAH RIBUAN TITIK, TANPA DESIMAL DI TABEL)
+# ==============================================================================
+def fmt_ribuan_bulat(val) -> str:
+    """Memformat angka bulat dengan tanda pemisah ribuan titik (.)."""
+    if pd.isna(val) or val is None:
+        return "-"
+    return f"{round(float(val)):,}".replace(",", ".")
+
+
+def fmt_iu_bulat(val: float) -> str:
+    """Memformat kebutuhan IU menjadi angka bulat dengan pemisah ribuan titik (.)."""
+    return f"{fmt_ribuan_bulat(val)} IU"
+
+
+def fmt_param(val: float) -> str:
+    """Memformat parameter input (dosis/BB) dengan titik sebagai pemisah ribuan."""
+    if float(val).is_integer():
+        return f"{int(val):,}".replace(",", ".")
+    s = f"{float(val):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return s
+
+
+# ==============================================================================
 # KONEKSI DATABASE (SESUAI REFERENSI 02_rekap_pwh)
 # ==============================================================================
 def _resolve_db_url() -> Optional[str]:
@@ -213,40 +236,65 @@ def prepare_patient_counts(df: pd.DataFrame, selected_cabang: str) -> Dict[str, 
 # FORMULA PERHITUNGAN KEBUTUHAN OBAT (PRESISI PENUH TANPA PEMBULATAN INTERNAL)
 # ==============================================================================
 def validate_parameters(
-    dosis: Optional[float], bb_anak: Optional[float], bb_dewasa: Optional[float]
+    dosis_anak: Optional[float],
+    dosis_dewasa: Optional[float],
+    bb_anak: Optional[float],
+    bb_dewasa: Optional[float],
 ) -> Tuple[bool, str]:
-    """Memvalidasi parameter input simulasi agar lengkap dan tidak negatif."""
-    if dosis is None or bb_anak is None or bb_dewasa is None:
-        return False, "Parameter simulasi belum lengkap. Mohon isi nilai dosis dan rata-rata berat badan."
-    if dosis < 0 or bb_anak < 0 or bb_dewasa < 0:
+    """Memvalidasi parameter input simulasi anak & dewasa agar lengkap dan tidak negatif."""
+    if (
+        dosis_anak is None
+        or dosis_dewasa is None
+        or bb_anak is None
+        or bb_dewasa is None
+    ):
+        return (
+            False,
+            "Parameter simulasi belum lengkap. Mohon isi nilai dosis (anak & dewasa) dan rata-rata berat badan.",
+        )
+    if dosis_anak < 0 or dosis_dewasa < 0 or bb_anak < 0 or bb_dewasa < 0:
         return False, "Nilai dosis dan berat badan tidak boleh negatif."
-    if dosis == 0 or (bb_anak == 0 and bb_dewasa == 0):
-        return False, "Nilai dosis dan berat badan harus lebih besar dari 0 untuk menghasilkan simulasi."
+    if (dosis_anak == 0 and dosis_dewasa == 0) or (bb_anak == 0 and bb_dewasa == 0):
+        return (
+            False,
+            "Nilai dosis dan berat badan harus lebih besar dari 0 untuk menghasilkan simulasi.",
+        )
     return True, "Valid"
 
 
 def calculate_factor_needs(
     jml_anak: int,
     jml_dewasa: int,
-    dosis_iu_per_kg: Optional[float],
+    dosis_anak_iu_per_kg: Optional[float],
+    dosis_dewasa_iu_per_kg: Optional[float],
     bb_anak_kg: Optional[float],
     bb_dewasa_kg: Optional[float],
 ) -> Optional[Dict[str, float]]:
     """
     Menghitung kebutuhan obat konsentrat faktor (FVIII atau FIX) dengan presisi penuh:
-    - Harian Anak   = Jumlah pasien anak * Dosis * BB rata-rata anak
-    - Harian Dewasa = Jumlah pasien dewasa * Dosis * BB rata-rata dewasa
+    - Harian Anak   = Jumlah pasien anak * Dosis anak * BB rata-rata anak
+    - Harian Dewasa = Jumlah pasien dewasa * Dosis dewasa * BB rata-rata dewasa
     - Bulanan       = Harian * 30 hari
     - Tahunan       = Harian * 365 hari
     Asumsi pemberian: 1 kali per hari.
     """
-    is_valid, _ = validate_parameters(dosis_iu_per_kg, bb_anak_kg, bb_dewasa_kg)
+    is_valid, _ = validate_parameters(
+        dosis_anak_iu_per_kg, dosis_dewasa_iu_per_kg, bb_anak_kg, bb_dewasa_kg
+    )
     if not is_valid:
         return None
 
     # Jika jumlah pasien 0, hasil kebutuhan wajib 0.0
-    harian_anak = float(jml_anak) * float(dosis_iu_per_kg) * float(bb_anak_kg) if jml_anak > 0 else 0.0
-    harian_dewasa = float(jml_dewasa) * float(dosis_iu_per_kg) * float(bb_dewasa_kg) if jml_dewasa > 0 else 0.0
+    harian_anak = (
+        float(jml_anak) * float(dosis_anak_iu_per_kg) * float(bb_anak_kg)
+        if jml_anak > 0
+        else 0.0
+    )
+    harian_dewasa = (
+        float(jml_dewasa) * float(dosis_dewasa_iu_per_kg) * float(bb_dewasa_kg)
+        if jml_dewasa > 0
+        else 0.0
+    )
 
     bulanan_anak = harian_anak * 30.0
     bulanan_dewasa = harian_dewasa * 30.0
@@ -257,7 +305,8 @@ def calculate_factor_needs(
     return {
         "jml_anak": int(jml_anak),
         "jml_dewasa": int(jml_dewasa),
-        "dosis": float(dosis_iu_per_kg),
+        "dosis_anak": float(dosis_anak_iu_per_kg),
+        "dosis_dewasa": float(dosis_dewasa_iu_per_kg),
         "bb_anak": float(bb_anak_kg),
         "bb_dewasa": float(bb_dewasa_kg),
         "harian_anak": harian_anak,
@@ -270,16 +319,6 @@ def calculate_factor_needs(
         "tahunan_dewasa": tahunan_dewasa,
         "tahunan_total": tahunan_anak + tahunan_dewasa,
     }
-
-
-def format_iu(value: float) -> str:
-    """Memformat angka kebutuhan IU dengan pemisah ribuan untuk tampilan."""
-    return f"{value:,.2f} IU" if value % 1 != 0 else f"{value:,.0f} IU"
-
-
-def format_num(value: float) -> str:
-    """Memformat angka umum dengan pemisah ribuan."""
-    return f"{value:,.2f}" if value % 1 != 0 else f"{value:,.0f}"
 
 
 def build_recap_dataframe(
@@ -297,7 +336,7 @@ def build_recap_dataframe(
                 "Jenis Hemofilia": "Hemofilia A (FVIII)",
                 "Kelompok Pasien": "Anak",
                 "Jumlah Pasien": res_a["jml_anak"],
-                "Dosis IU/kgBB": res_a["dosis"],
+                "Dosis IU/kgBB": res_a["dosis_anak"],
                 "BB Rata-rata (kg)": res_a["bb_anak"],
                 "Kebutuhan Bulanan (IU)": res_a["bulanan_anak"],
                 "Kebutuhan Tahunan (IU)": res_a["tahunan_anak"],
@@ -308,7 +347,7 @@ def build_recap_dataframe(
                 "Jenis Hemofilia": "Hemofilia A (FVIII)",
                 "Kelompok Pasien": "Dewasa",
                 "Jumlah Pasien": res_a["jml_dewasa"],
-                "Dosis IU/kgBB": res_a["dosis"],
+                "Dosis IU/kgBB": res_a["dosis_dewasa"],
                 "BB Rata-rata (kg)": res_a["bb_dewasa"],
                 "Kebutuhan Bulanan (IU)": res_a["bulanan_dewasa"],
                 "Kebutuhan Tahunan (IU)": res_a["tahunan_dewasa"],
@@ -319,7 +358,7 @@ def build_recap_dataframe(
                 "Jenis Hemofilia": "TOTAL KEBUTUHAN FVIII (Hemofilia A)",
                 "Kelompok Pasien": "Semua Usia",
                 "Jumlah Pasien": res_a["jml_anak"] + res_a["jml_dewasa"],
-                "Dosis IU/kgBB": res_a["dosis"],
+                "Dosis IU/kgBB": None,
                 "BB Rata-rata (kg)": None,
                 "Kebutuhan Bulanan (IU)": res_a["bulanan_total"],
                 "Kebutuhan Tahunan (IU)": res_a["tahunan_total"],
@@ -332,7 +371,7 @@ def build_recap_dataframe(
                 "Jenis Hemofilia": "Hemofilia B (FIX)",
                 "Kelompok Pasien": "Anak",
                 "Jumlah Pasien": res_b["jml_anak"],
-                "Dosis IU/kgBB": res_b["dosis"],
+                "Dosis IU/kgBB": res_b["dosis_anak"],
                 "BB Rata-rata (kg)": res_b["bb_anak"],
                 "Kebutuhan Bulanan (IU)": res_b["bulanan_anak"],
                 "Kebutuhan Tahunan (IU)": res_b["tahunan_anak"],
@@ -343,7 +382,7 @@ def build_recap_dataframe(
                 "Jenis Hemofilia": "Hemofilia B (FIX)",
                 "Kelompok Pasien": "Dewasa",
                 "Jumlah Pasien": res_b["jml_dewasa"],
-                "Dosis IU/kgBB": res_b["dosis"],
+                "Dosis IU/kgBB": res_b["dosis_dewasa"],
                 "BB Rata-rata (kg)": res_b["bb_dewasa"],
                 "Kebutuhan Bulanan (IU)": res_b["bulanan_dewasa"],
                 "Kebutuhan Tahunan (IU)": res_b["tahunan_dewasa"],
@@ -354,7 +393,7 @@ def build_recap_dataframe(
                 "Jenis Hemofilia": "TOTAL KEBUTUHAN FIX (Hemofilia B)",
                 "Kelompok Pasien": "Semua Usia",
                 "Jumlah Pasien": res_b["jml_anak"] + res_b["jml_dewasa"],
-                "Dosis IU/kgBB": res_b["dosis"],
+                "Dosis IU/kgBB": None,
                 "BB Rata-rata (kg)": None,
                 "Kebutuhan Bulanan (IU)": res_b["bulanan_total"],
                 "Kebutuhan Tahunan (IU)": res_b["tahunan_total"],
@@ -368,16 +407,18 @@ def build_recap_dataframe(
 # VISUALISASI GRAFIK (MATPLOTLIB)
 # ==============================================================================
 def _annotate_bars(ax):
-    """Menambahkan label nilai IU pada setiap batang grafik."""
+    """Menambahkan label nilai IU bulat dengan pemisah titik pada setiap batang grafik."""
     for container in ax.containers:
         labels = [
-            f"{v:,.0f}" if v > 0 else "0"
+            fmt_ribuan_bulat(v) if v > 0 else "0"
             for v in container.datavalues
         ]
         ax.bar_label(container, labels=labels, padding=3, fontsize=9, fontweight="bold")
 
 
-def plot_single_factor_chart(res: Dict[str, float], factor_name: str, color_palette: Tuple[str, str]) -> plt.Figure:
+def plot_single_factor_chart(
+    res: Dict[str, float], factor_name: str, color_palette: Tuple[str, str]
+) -> plt.Figure:
     """
     Grafik kebutuhan bulanan dan tahunan (Anak vs Dewasa) untuk satu jenis faktor (FVIII atau FIX).
     """
@@ -389,8 +430,20 @@ def plot_single_factor_chart(res: Dict[str, float], factor_name: str, color_pale
     width = 0.35
 
     fig, ax = plt.subplots(figsize=(9, 5))
-    ax.bar(x - width / 2, bulanan, width, label="Kebutuhan Bulanan (30 Hari)", color=color_palette[0])
-    ax.bar(x + width / 2, tahunan, width, label="Kebutuhan Tahunan (365 Hari)", color=color_palette[1])
+    ax.bar(
+        x - width / 2,
+        bulanan,
+        width,
+        label="Kebutuhan Bulanan (30 Hari)",
+        color=color_palette[0],
+    )
+    ax.bar(
+        x + width / 2,
+        tahunan,
+        width,
+        label="Kebutuhan Tahunan (365 Hari)",
+        color=color_palette[1],
+    )
 
     ax.set_title(
         f"Estimasi Kebutuhan {factor_name} Bulanan & Tahunan Berdasarkan Kelompok Usia",
@@ -401,11 +454,12 @@ def plot_single_factor_chart(res: Dict[str, float], factor_name: str, color_pale
     ax.set_ylabel("Kebutuhan Obat (IU)", fontsize=10)
     ax.set_xticks(x)
     ax.set_xticklabels(categories, fontsize=10)
-    ax.yaxis.set_major_formatter(plt.FuncFormatter(lambda val, pos: f"{val:,.0f}"))
+    ax.yaxis.set_major_formatter(
+        plt.FuncFormatter(lambda val, pos: fmt_ribuan_bulat(val))
+    )
     ax.grid(axis="y", linestyle="--", alpha=0.5)
     ax.legend(frameon=True)
 
-    # Beri ruang atas agar label tidak terpotong
     max_val = max(bulanan + tahunan) if (bulanan + tahunan) else 0
     ax.set_ylim(0, max_val * 1.18 if max_val > 0 else 10)
 
@@ -432,8 +486,20 @@ def plot_comparison_chart(
     width = 0.35
 
     fig, ax = plt.subplots(figsize=(10, 5.5))
-    ax.bar(x - width / 2, fviii_vals, width, label="Faktor VIII (Hemofilia A)", color="#1F4E78")
-    ax.bar(x + width / 2, fix_vals, width, label="Faktor IX (Hemofilia B)", color="#2E8B57")
+    ax.bar(
+        x - width / 2,
+        fviii_vals,
+        width,
+        label="Faktor VIII (Hemofilia A)",
+        color="#1F4E78",
+    )
+    ax.bar(
+        x + width / 2,
+        fix_vals,
+        width,
+        label="Faktor IX (Hemofilia B)",
+        color="#2E8B57",
+    )
 
     ax.set_title(
         "Perbandingan Total Estimasi Kebutuhan Faktor VIII (FVIII) vs Faktor IX (FIX)",
@@ -444,7 +510,9 @@ def plot_comparison_chart(
     ax.set_ylabel("Total Kebutuhan Obat (IU)", fontsize=11)
     ax.set_xticks(x)
     ax.set_xticklabels(periods, fontsize=11)
-    ax.yaxis.set_major_formatter(plt.FuncFormatter(lambda val, pos: f"{val:,.0f}"))
+    ax.yaxis.set_major_formatter(
+        plt.FuncFormatter(lambda val, pos: fmt_ribuan_bulat(val))
+    )
     ax.grid(axis="y", linestyle="--", alpha=0.5)
     ax.legend(frameon=True)
 
@@ -478,7 +546,6 @@ def generate_excel_report(
     with ExcelWriter(output, engine="xlsxwriter") as writer:
         wb = writer.book
 
-        # Definisi Format Sel
         title_fmt = wb.add_format(
             {"bold": True, "font_size": 14, "font_name": "Arial", "font_color": "#1F4E78"}
         )
@@ -514,16 +581,6 @@ def generate_excel_report(
                 "valign": "vcenter",
             }
         )
-        dec_fmt = wb.add_format(
-            {
-                "font_name": "Arial",
-                "font_size": 10,
-                "border": 1,
-                "num_format": "#,##0.00",
-                "align": "right",
-                "valign": "vcenter",
-            }
-        )
         total_text_fmt = wb.add_format(
             {
                 "bold": True,
@@ -542,18 +599,6 @@ def generate_excel_report(
                 "bg_color": "#E8F4F8",
                 "border": 1,
                 "num_format": "#,##0",
-                "align": "right",
-                "valign": "vcenter",
-            }
-        )
-        total_dec_fmt = wb.add_format(
-            {
-                "bold": True,
-                "font_name": "Arial",
-                "font_size": 10,
-                "bg_color": "#E8F4F8",
-                "border": 1,
-                "num_format": "#,##0.00",
                 "align": "right",
                 "valign": "vcenter",
             }
@@ -601,33 +646,45 @@ def generate_excel_report(
                 for c_idx, col_name in enumerate(df_recap.columns):
                     val = row[col_name]
                     if pd.isna(val):
-                        ws1.write(excel_r, c_idx, "-", total_text_fmt if is_total else text_fmt)
-                    elif col_name == "Jumlah Pasien":
-                        ws1.write_number(
-                            excel_r, c_idx, int(val), total_int_fmt if is_total else int_fmt
+                        ws1.write(
+                            excel_r, c_idx, "-", total_text_fmt if is_total else text_fmt
                         )
                     elif col_name in (
+                        "Jumlah Pasien",
                         "Dosis IU/kgBB",
                         "BB Rata-rata (kg)",
                         "Kebutuhan Bulanan (IU)",
                         "Kebutuhan Tahunan (IU)",
                     ):
                         ws1.write_number(
-                            excel_r, c_idx, float(val), total_dec_fmt if is_total else dec_fmt
+                            excel_r,
+                            c_idx,
+                            round(float(val)),
+                            total_int_fmt if is_total else int_fmt,
                         )
                     else:
                         ws1.write(
-                            excel_r, c_idx, str(val), total_text_fmt if is_total else text_fmt
+                            excel_r,
+                            c_idx,
+                            str(val),
+                            total_text_fmt if is_total else text_fmt,
                         )
             autofit_columns(ws1, df_recap)
 
         # ----------------------------------------------------------------------
         # FUNGSI HELPER UNTUK SHEET 2 & 3 (RINCIAN HEMOFILIA A & B)
         # ----------------------------------------------------------------------
-        def build_detail_sheet(ws, title: str, factor_label: str, res: Optional[Dict[str, float]]):
+        def build_detail_sheet(
+            ws, title: str, factor_label: str, res: Optional[Dict[str, float]]
+        ):
             write_sheet_header(ws, title)
             if res is None:
-                ws.write(5, 0, f"Simulasi {factor_label} belum dihitung karena parameter belum lengkap.", meta_fmt)
+                ws.write(
+                    5,
+                    0,
+                    f"Simulasi {factor_label} belum dihitung karena parameter belum lengkap.",
+                    meta_fmt,
+                )
                 ws.set_column(0, 0, 60)
                 return
 
@@ -635,7 +692,7 @@ def generate_excel_report(
                 {
                     "Kelompok Pasien": "Pasien Anak (< 18 Tahun)",
                     "Jumlah Pasien": res["jml_anak"],
-                    f"Dosis {factor_label} (IU/kgBB)": res["dosis"],
+                    f"Dosis {factor_label} (IU/kgBB)": res["dosis_anak"],
                     "Rata-rata Berat Badan (kg)": res["bb_anak"],
                     f"Kebutuhan {factor_label} Harian (IU)": res["harian_anak"],
                     f"Kebutuhan {factor_label} Bulanan - 30 Hari (IU)": res["bulanan_anak"],
@@ -644,7 +701,7 @@ def generate_excel_report(
                 {
                     "Kelompok Pasien": "Pasien Dewasa (>= 18 Tahun)",
                     "Jumlah Pasien": res["jml_dewasa"],
-                    f"Dosis {factor_label} (IU/kgBB)": res["dosis"],
+                    f"Dosis {factor_label} (IU/kgBB)": res["dosis_dewasa"],
                     "Rata-rata Berat Badan (kg)": res["bb_dewasa"],
                     f"Kebutuhan {factor_label} Harian (IU)": res["harian_dewasa"],
                     f"Kebutuhan {factor_label} Bulanan - 30 Hari (IU)": res["bulanan_dewasa"],
@@ -653,7 +710,7 @@ def generate_excel_report(
                 {
                     "Kelompok Pasien": f"TOTAL KEBUTUHAN {factor_label}",
                     "Jumlah Pasien": res["jml_anak"] + res["jml_dewasa"],
-                    f"Dosis {factor_label} (IU/kgBB)": res["dosis"],
+                    f"Dosis {factor_label} (IU/kgBB)": None,
                     "Rata-rata Berat Badan (kg)": None,
                     f"Kebutuhan {factor_label} Harian (IU)": res["harian_total"],
                     f"Kebutuhan {factor_label} Bulanan - 30 Hari (IU)": res["bulanan_total"],
@@ -672,13 +729,20 @@ def generate_excel_report(
                 for c_idx, c_name in enumerate(df_detail.columns):
                     val = row[c_name]
                     if pd.isna(val):
-                        ws.write(ex_r, c_idx, "-", total_text_fmt if is_tot else text_fmt)
-                    elif c_name == "Jumlah Pasien":
-                        ws.write_number(ex_r, c_idx, int(val), total_int_fmt if is_tot else int_fmt)
-                    elif c_idx >= 2:
-                        ws.write_number(ex_r, c_idx, float(val), total_dec_fmt if is_tot else dec_fmt)
+                        ws.write(
+                            ex_r, c_idx, "-", total_text_fmt if is_tot else text_fmt
+                        )
+                    elif c_idx >= 1:
+                        ws.write_number(
+                            ex_r,
+                            c_idx,
+                            round(float(val)),
+                            total_int_fmt if is_tot else int_fmt,
+                        )
                     else:
-                        ws.write(ex_r, c_idx, str(val), total_text_fmt if is_tot else text_fmt)
+                        ws.write(
+                            ex_r, c_idx, str(val), total_text_fmt if is_tot else text_fmt
+                        )
             autofit_columns(ws, df_detail)
 
         ws2 = wb.add_worksheet("Rincian Hemofilia A")
@@ -704,10 +768,12 @@ def generate_excel_report(
             {"Kategori": "Data Pasien", "Parameter": "Pasien Anak Hemofilia B (< 18 thn)", "Nilai": counts["hb_anak"], "Keterangan": "ID unik dari database"},
             {"Kategori": "Data Pasien", "Parameter": "Pasien Dewasa Hemofilia B (>= 18 thn)", "Nilai": counts["hb_dewasa"], "Keterangan": "ID unik dari database"},
             {"Kategori": "Data Pasien", "Parameter": "Pasien Tanpa Data Usia (Dikecualikan)", "Nilai": counts["total_excluded_no_age"], "Keterangan": "Tidak dihitung hingga data usia dilengkapi"},
-            {"Kategori": "Input Hemofilia A", "Parameter": "Dosis Faktor VIII (IU/kgBB)", "Nilai": res_a["dosis"] if res_a else "Belum diisi", "Keterangan": "Input simulasi pengguna"},
+            {"Kategori": "Input Hemofilia A", "Parameter": "Dosis Faktor VIII Anak (IU/kgBB)", "Nilai": res_a["dosis_anak"] if res_a else "Belum diisi", "Keterangan": "Input simulasi pengguna (Anak)"},
+            {"Kategori": "Input Hemofilia A", "Parameter": "Dosis Faktor VIII Dewasa (IU/kgBB)", "Nilai": res_a["dosis_dewasa"] if res_a else "Belum diisi", "Keterangan": "Input simulasi pengguna (Dewasa)"},
             {"Kategori": "Input Hemofilia A", "Parameter": "Rata-rata Berat Badan Anak Hemofilia A (kg)", "Nilai": res_a["bb_anak"] if res_a else "Belum diisi", "Keterangan": "Input simulasi pengguna"},
             {"Kategori": "Input Hemofilia A", "Parameter": "Rata-rata Berat Badan Dewasa Hemofilia A (kg)", "Nilai": res_a["bb_dewasa"] if res_a else "Belum diisi", "Keterangan": "Input simulasi pengguna"},
-            {"Kategori": "Input Hemofilia B", "Parameter": "Dosis Faktor IX (IU/kgBB)", "Nilai": res_b["dosis"] if res_b else "Belum diisi", "Keterangan": "Input simulasi pengguna"},
+            {"Kategori": "Input Hemofilia B", "Parameter": "Dosis Faktor IX Anak (IU/kgBB)", "Nilai": res_b["dosis_anak"] if res_b else "Belum diisi", "Keterangan": "Input simulasi pengguna (Anak)"},
+            {"Kategori": "Input Hemofilia B", "Parameter": "Dosis Faktor IX Dewasa (IU/kgBB)", "Nilai": res_b["dosis_dewasa"] if res_b else "Belum diisi", "Keterangan": "Input simulasi pengguna (Dewasa)"},
             {"Kategori": "Input Hemofilia B", "Parameter": "Rata-rata Berat Badan Anak Hemofilia B (kg)", "Nilai": res_b["bb_anak"] if res_b else "Belum diisi", "Keterangan": "Input simulasi pengguna"},
             {"Kategori": "Input Hemofilia B", "Parameter": "Rata-rata Berat Badan Dewasa Hemofilia B (kg)", "Nilai": res_b["bb_dewasa"] if res_b else "Belum diisi", "Keterangan": "Input simulasi pengguna"},
             {"Kategori": "Asumsi Perhitungan", "Parameter": "Frekuensi Pemberian Dosis", "Nilai": "1 kali per hari", "Keterangan": "Asumsi standar simulasi (bukan regimen klinis baku)"},
@@ -724,8 +790,7 @@ def generate_excel_report(
             for c_idx, c_name in enumerate(df_params.columns):
                 val = row[c_name]
                 if c_name == "Nilai" and isinstance(val, (int, float)):
-                    fmt = int_fmt if isinstance(val, int) else dec_fmt
-                    ws4.write_number(ex_r, c_idx, val, fmt)
+                    ws4.write_number(ex_r, c_idx, round(float(val)), int_fmt)
                 else:
                     ws4.write(ex_r, c_idx, str(val), text_fmt)
         autofit_columns(ws4, df_params)
@@ -758,9 +823,9 @@ counts = prepare_patient_counts(raw_data_df, selected_cabang)
 with col_info:
     st.info(
         f"**Filter Aktif: {selected_cabang}** | Total Pasien Tervalidasi (Hemofilia A & B dengan data usia): "
-        f"**{counts['total_valid']:,} pasien**. "
+        f"**{fmt_ribuan_bulat(counts['total_valid'])} pasien**. "
         + (
-            f"*(Terdapat {counts['total_excluded_no_age']:,} pasien tanpa data usia yang dikecualikan dari simulasi hingga datanya dilengkapi).*"
+            f"*(Terdapat {fmt_ribuan_bulat(counts['total_excluded_no_age'])} pasien tanpa data usia yang dikecualikan dari simulasi hingga datanya dilengkapi).*"
             if counts["total_excluded_no_age"] > 0
             else ""
         )
@@ -774,7 +839,7 @@ st.warning(
 )
 
 # ==============================================================================
-# FORM INPUT PARAMETER SIMULASI (TERPISAH HEMOFILIA A & HEMOFILIA B)
+# FORM INPUT PARAMETER SIMULASI (TERPISAH ANAK & DEWASA UNTUK HEMOFILIA A & B)
 # ==============================================================================
 st.subheader("⚙️ Parameter Input Simulasi")
 col_form_a, col_form_b = st.columns(2)
@@ -798,16 +863,28 @@ with col_form_a:
             help="Diambil otomatis dari database berdasarkan ID unik.",
         )
 
-        dosis_fviii = st.number_input(
-            "Kebutuhan Dosis Faktor VIII (IU/kgBB)",
+        c_a_d1, c_a_d2 = st.columns(2)
+        dosis_fviii_anak = c_a_d1.number_input(
+            "Dosis Faktor VIII Anak (IU/kgBB)",
             min_value=0.0,
             value=None,
             step=1.0,
             format="%.2f",
-            placeholder="Masukkan dosis FVIII (IU/kgBB)...",
-            key="input_dosis_fviii",
-            help="Parameter simulasi yang ditetapkan oleh tenaga medis.",
+            placeholder="Dosis FVIII anak...",
+            key="input_dosis_fviii_anak",
+            help="Parameter simulasi dosis FVIII pasien anak yang ditetapkan oleh tenaga medis.",
         )
+        dosis_fviii_dewasa = c_a_d2.number_input(
+            "Dosis Faktor VIII Dewasa (IU/kgBB)",
+            min_value=0.0,
+            value=None,
+            step=1.0,
+            format="%.2f",
+            placeholder="Dosis FVIII dewasa...",
+            key="input_dosis_fviii_dewasa",
+            help="Parameter simulasi dosis FVIII pasien dewasa yang ditetapkan oleh tenaga medis.",
+        )
+
         c_a3, c_a4 = st.columns(2)
         bb_anak_ha = c_a3.number_input(
             "Rata-rata Berat Badan Anak (kg)",
@@ -815,7 +892,7 @@ with col_form_a:
             value=None,
             step=0.5,
             format="%.2f",
-            placeholder="Contoh: 25.0",
+            placeholder="Contoh: 25",
             key="input_bb_anak_ha",
         )
         bb_dewasa_ha = c_a4.number_input(
@@ -824,7 +901,7 @@ with col_form_a:
             value=None,
             step=0.5,
             format="%.2f",
-            placeholder="Contoh: 60.0",
+            placeholder="Contoh: 60",
             key="input_bb_dewasa_ha",
         )
 
@@ -847,16 +924,28 @@ with col_form_b:
             help="Diambil otomatis dari database berdasarkan ID unik.",
         )
 
-        dosis_fix = st.number_input(
-            "Kebutuhan Dosis Faktor IX (IU/kgBB)",
+        c_b_d1, c_b_d2 = st.columns(2)
+        dosis_fix_anak = c_b_d1.number_input(
+            "Dosis Faktor IX Anak (IU/kgBB)",
             min_value=0.0,
             value=None,
             step=1.0,
             format="%.2f",
-            placeholder="Masukkan dosis FIX (IU/kgBB)...",
-            key="input_dosis_fix",
-            help="Parameter simulasi yang ditetapkan oleh tenaga medis.",
+            placeholder="Dosis FIX anak...",
+            key="input_dosis_fix_anak",
+            help="Parameter simulasi dosis FIX pasien anak yang ditetapkan oleh tenaga medis.",
         )
+        dosis_fix_dewasa = c_b_d2.number_input(
+            "Dosis Faktor IX Dewasa (IU/kgBB)",
+            min_value=0.0,
+            value=None,
+            step=1.0,
+            format="%.2f",
+            placeholder="Dosis FIX dewasa...",
+            key="input_dosis_fix_dewasa",
+            help="Parameter simulasi dosis FIX pasien dewasa yang ditetapkan oleh tenaga medis.",
+        )
+
         c_b3, c_b4 = st.columns(2)
         bb_anak_hb = c_b3.number_input(
             "Rata-rata Berat Badan Anak (kg)",
@@ -864,7 +953,7 @@ with col_form_b:
             value=None,
             step=0.5,
             format="%.2f",
-            placeholder="Contoh: 25.0",
+            placeholder="Contoh: 25",
             key="input_bb_anak_hb",
         )
         bb_dewasa_hb = c_b4.number_input(
@@ -873,24 +962,38 @@ with col_form_b:
             value=None,
             step=0.5,
             format="%.2f",
-            placeholder="Contoh: 60.0",
+            placeholder="Contoh: 60",
             key="input_bb_dewasa_hb",
         )
 
 # Hitung hasil simulasi masing-masing secara independen
-valid_a, msg_a = validate_parameters(dosis_fviii, bb_anak_ha, bb_dewasa_ha)
-valid_b, msg_b = validate_parameters(dosis_fix, bb_anak_hb, bb_dewasa_hb)
+valid_a, msg_a = validate_parameters(
+    dosis_fviii_anak, dosis_fviii_dewasa, bb_anak_ha, bb_dewasa_ha
+)
+valid_b, msg_b = validate_parameters(
+    dosis_fix_anak, dosis_fix_dewasa, bb_anak_hb, bb_dewasa_hb
+)
 
 res_a = (
     calculate_factor_needs(
-        counts["ha_anak"], counts["ha_dewasa"], dosis_fviii, bb_anak_ha, bb_dewasa_ha
+        counts["ha_anak"],
+        counts["ha_dewasa"],
+        dosis_fviii_anak,
+        dosis_fviii_dewasa,
+        bb_anak_ha,
+        bb_dewasa_ha,
     )
     if valid_a
     else None
 )
 res_b = (
     calculate_factor_needs(
-        counts["hb_anak"], counts["hb_dewasa"], dosis_fix, bb_anak_hb, bb_dewasa_hb
+        counts["hb_anak"],
+        counts["hb_dewasa"],
+        dosis_fix_anak,
+        dosis_fix_dewasa,
+        bb_anak_hb,
+        bb_dewasa_hb,
     )
     if valid_b
     else None
@@ -912,30 +1015,33 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs(
 )
 
 
-def render_factor_summary(res: Optional[Dict[str, float]], msg: str, factor_name: str, hemo_name: str):
+def render_factor_summary(
+    res: Optional[Dict[str, float]], msg: str, factor_name: str, hemo_name: str
+):
     """Komponen tampilan ringkasan hasil simulasi untuk Hemofilia A atau B."""
     if res is None:
         st.info(f"ℹ️ **Simulasi {hemo_name} ({factor_name}) belum aktif:** {msg}")
         return
 
     st.markdown(f"#### Ringkasan Parameter & Populasi — {hemo_name}")
-    m1, m2, m3, m4, m5 = st.columns(5)
-    m1.metric("Total Pasien Anak", f"{res['jml_anak']:,} orang")
-    m2.metric("Total Pasien Dewasa", f"{res['jml_dewasa']:,} orang")
-    m3.metric(f"Dosis {factor_name}", f"{format_num(res['dosis'])} IU/kgBB")
-    m4.metric("Rata-rata BB Anak", f"{format_num(res['bb_anak'])} kg")
-    m5.metric("Rata-rata BB Dewasa", f"{format_num(res['bb_dewasa'])} kg")
+    m1, m2, m3, m4, m5, m6 = st.columns(6)
+    m1.metric("Pasien Anak", f"{fmt_ribuan_bulat(res['jml_anak'])} org")
+    m2.metric("Pasien Dewasa", f"{fmt_ribuan_bulat(res['jml_dewasa'])} org")
+    m3.metric(f"Dosis {factor_name} Anak", f"{fmt_param(res['dosis_anak'])} IU/kg")
+    m4.metric(f"Dosis {factor_name} Dewasa", f"{fmt_param(res['dosis_dewasa'])} IU/kg")
+    m5.metric("Rata-rata BB Anak", f"{fmt_param(res['bb_anak'])} kg")
+    m6.metric("Rata-rata BB Dewasa", f"{fmt_param(res['bb_dewasa'])} kg")
 
     st.markdown(f"#### Estimasi Kebutuhan Obat {factor_name} (Asumsi 1x Pemberian/Hari)")
     k1, k2, k3 = st.columns(3)
-    k1.metric("Kebutuhan Bulanan Anak (30 hr)", format_iu(res["bulanan_anak"]))
-    k2.metric("Kebutuhan Bulanan Dewasa (30 hr)", format_iu(res["bulanan_dewasa"]))
-    k3.metric(f"TOTAL {factor_name} BULANAN", format_iu(res["bulanan_total"]))
+    k1.metric("Kebutuhan Bulanan Anak (30 hr)", fmt_iu_bulat(res["bulanan_anak"]))
+    k2.metric("Kebutuhan Bulanan Dewasa (30 hr)", fmt_iu_bulat(res["bulanan_dewasa"]))
+    k3.metric(f"TOTAL {factor_name} BULANAN", fmt_iu_bulat(res["bulanan_total"]))
 
     t1, t2, t3 = st.columns(3)
-    t1.metric("Kebutuhan Tahunan Anak (365 hr)", format_iu(res["tahunan_anak"]))
-    t2.metric("Kebutuhan Tahunan Dewasa (365 hr)", format_iu(res["tahunan_dewasa"]))
-    t3.metric(f"TOTAL {factor_name} TAHUNAN", format_iu(res["tahunan_total"]))
+    t1.metric("Kebutuhan Tahunan Anak (365 hr)", fmt_iu_bulat(res["tahunan_anak"]))
+    t2.metric("Kebutuhan Tahunan Dewasa (365 hr)", fmt_iu_bulat(res["tahunan_dewasa"]))
+    t3.metric(f"TOTAL {factor_name} TAHUNAN", fmt_iu_bulat(res["tahunan_total"]))
 
 
 # ------------------------------------------------------------------------------
@@ -949,11 +1055,11 @@ with tab1:
         st.markdown("##### 🅰️ Ringkasan Hemofilia A (Faktor VIII)")
         if res_a:
             a_m1, a_m2 = st.columns(2)
-            a_m1.metric("Total Kebutuhan FVIII Bulanan", format_iu(res_a["bulanan_total"]))
-            a_m2.metric("Total Kebutuhan FVIII Tahunan", format_iu(res_a["tahunan_total"]))
+            a_m1.metric("Total Kebutuhan FVIII Bulanan", fmt_iu_bulat(res_a["bulanan_total"]))
+            a_m2.metric("Total Kebutuhan FVIII Tahunan", fmt_iu_bulat(res_a["tahunan_total"]))
             st.caption(
-                f"Pasien Anak: {res_a['jml_anak']:,} | Pasien Dewasa: {res_a['jml_dewasa']:,} | "
-                f"Dosis: {format_num(res_a['dosis'])} IU/kgBB"
+                f"Anak: {fmt_ribuan_bulat(res_a['jml_anak'])} org (Dosis {fmt_param(res_a['dosis_anak'])} IU/kg) | "
+                f"Dewasa: {fmt_ribuan_bulat(res_a['jml_dewasa'])} org (Dosis {fmt_param(res_a['dosis_dewasa'])} IU/kg)"
             )
         else:
             st.warning(f"FVIII belum dihitung: {msg_a}")
@@ -962,11 +1068,11 @@ with tab1:
         st.markdown("##### 🅱️ Ringkasan Hemofilia B (Faktor IX)")
         if res_b:
             b_m1, b_m2 = st.columns(2)
-            b_m1.metric("Total Kebutuhan FIX Bulanan", format_iu(res_b["bulanan_total"]))
-            b_m2.metric("Total Kebutuhan FIX Tahunan", format_iu(res_b["tahunan_total"]))
+            b_m1.metric("Total Kebutuhan FIX Bulanan", fmt_iu_bulat(res_b["bulanan_total"]))
+            b_m2.metric("Total Kebutuhan FIX Tahunan", fmt_iu_bulat(res_b["tahunan_total"]))
             st.caption(
-                f"Pasien Anak: {res_b['jml_anak']:,} | Pasien Dewasa: {res_b['jml_dewasa']:,} | "
-                f"Dosis: {format_num(res_b['dosis'])} IU/kgBB"
+                f"Anak: {fmt_ribuan_bulat(res_b['jml_anak'])} org (Dosis {fmt_param(res_b['dosis_anak'])} IU/kg) | "
+                f"Dewasa: {fmt_ribuan_bulat(res_b['jml_dewasa'])} org (Dosis {fmt_param(res_b['dosis_dewasa'])} IU/kg)"
             )
         else:
             st.warning(f"FIX belum dihitung: {msg_b}")
@@ -977,7 +1083,9 @@ with tab1:
         fig_comp = plot_comparison_chart(res_a, res_b)
         st.pyplot(fig_comp)
     else:
-        st.info("Silakan lengkapi minimal salah satu form parameter simulasi (Hemofilia A atau Hemofilia B) di atas untuk menampilkan grafik perbandingan.")
+        st.info(
+            "Silakan lengkapi minimal salah satu form parameter simulasi (Hemofilia A atau Hemofilia B) di atas untuk menampilkan grafik perbandingan."
+        )
 
 
 # ------------------------------------------------------------------------------
@@ -1016,26 +1124,32 @@ with tab4:
     df_recap = build_recap_dataframe(res_a, res_b)
 
     if df_recap.empty:
-        st.info("Belum ada hasil simulasi untuk direkapitulasi. Mohon lengkapi parameter input terlebih dahulu.")
+        st.info(
+            "Belum ada hasil simulasi untuk direkapitulasi. Mohon lengkapi parameter input terlebih dahulu."
+        )
     else:
         st.caption(
             "Catatan: Total kebutuhan Faktor VIII (FVIII) dan Faktor IX (FIX) dipisahkan pada baris masing-masing karena merupakan dua jenis konsentrat obat yang berbeda."
         )
+
+        # Format seluruh kolom numerik tabel menjadi angka bulat dengan pemisah ribuan titik (.)
+        df_recap_display = df_recap.copy()
+        num_cols = [
+            "Jumlah Pasien",
+            "Dosis IU/kgBB",
+            "BB Rata-rata (kg)",
+            "Kebutuhan Bulanan (IU)",
+            "Kebutuhan Tahunan (IU)",
+        ]
+        for col in num_cols:
+            df_recap_display[col] = df_recap_display[col].apply(fmt_ribuan_bulat)
 
         def highlight_total_rows(row):
             if "TOTAL" in str(row["Jenis Hemofilia"]).upper():
                 return ["background-color: #E8F4F8; font-weight: bold"] * len(row)
             return [""] * len(row)
 
-        styled_recap = df_recap.style.apply(highlight_total_rows, axis=1).format(
-            {
-                "Jumlah Pasien": "{:,.0f}",
-                "Dosis IU/kgBB": "{:,.2f}",
-                "BB Rata-rata (kg)": lambda x: "-" if pd.isna(x) else f"{x:,.2f}",
-                "Kebutuhan Bulanan (IU)": "{:,.2f}",
-                "Kebutuhan Tahunan (IU)": "{:,.2f}",
-            }
-        )
+        styled_recap = df_recap_display.style.apply(highlight_total_rows, axis=1)
         st.dataframe(styled_recap, use_container_width=True, hide_index=True)
 
         if res_a is not None and res_b is not None:
