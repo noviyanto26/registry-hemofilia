@@ -233,7 +233,7 @@ def prepare_patient_counts(df: pd.DataFrame, selected_cabang: str) -> Dict[str, 
 
 
 # ==============================================================================
-# FORMULA PERHITUNGAN KEBUTUHAN OBAT (PRESISI PENUH TANPA PEMBULATAN INTERNAL)
+# FORMULA PERHITUNGAN KEBUTUHAN OBAT (ASUMSI 1X PEMBERIAN/MINGGU)
 # ==============================================================================
 def validate_parameters(
     dosis_anak: Optional[float],
@@ -272,11 +272,11 @@ def calculate_factor_needs(
 ) -> Optional[Dict[str, float]]:
     """
     Menghitung kebutuhan obat konsentrat faktor (FVIII atau FIX) dengan presisi penuh:
-    - Harian Anak   = Jumlah pasien anak * Dosis anak * BB rata-rata anak
-    - Harian Dewasa = Jumlah pasien dewasa * Dosis dewasa * BB rata-rata dewasa
-    - Bulanan       = Harian * 30 hari
-    - Tahunan       = Harian * 365 hari
-    Asumsi pemberian: 1 kali per hari.
+    - Mingguan Anak   = Jumlah pasien anak * Dosis anak * BB rata-rata anak
+    - Mingguan Dewasa = Jumlah pasien dewasa * Dosis dewasa * BB rata-rata dewasa
+    - Bulanan         = Mingguan * 4 minggu
+    - Tahunan         = Mingguan * 52 minggu
+    Asumsi pemberian: 1 kali per minggu.
     """
     is_valid, _ = validate_parameters(
         dosis_anak_iu_per_kg, dosis_dewasa_iu_per_kg, bb_anak_kg, bb_dewasa_kg
@@ -285,22 +285,22 @@ def calculate_factor_needs(
         return None
 
     # Jika jumlah pasien 0, hasil kebutuhan wajib 0.0
-    harian_anak = (
+    mingguan_anak = (
         float(jml_anak) * float(dosis_anak_iu_per_kg) * float(bb_anak_kg)
         if jml_anak > 0
         else 0.0
     )
-    harian_dewasa = (
+    mingguan_dewasa = (
         float(jml_dewasa) * float(dosis_dewasa_iu_per_kg) * float(bb_dewasa_kg)
         if jml_dewasa > 0
         else 0.0
     )
 
-    bulanan_anak = harian_anak * 30.0
-    bulanan_dewasa = harian_dewasa * 30.0
+    bulanan_anak = mingguan_anak * 4.0
+    bulanan_dewasa = mingguan_dewasa * 4.0
 
-    tahunan_anak = harian_anak * 365.0
-    tahunan_dewasa = harian_dewasa * 365.0
+    tahunan_anak = mingguan_anak * 52.0
+    tahunan_dewasa = mingguan_dewasa * 52.0
 
     return {
         "jml_anak": int(jml_anak),
@@ -309,9 +309,9 @@ def calculate_factor_needs(
         "dosis_dewasa": float(dosis_dewasa_iu_per_kg),
         "bb_anak": float(bb_anak_kg),
         "bb_dewasa": float(bb_dewasa_kg),
-        "harian_anak": harian_anak,
-        "harian_dewasa": harian_dewasa,
-        "harian_total": harian_anak + harian_dewasa,
+        "mingguan_anak": mingguan_anak,
+        "mingguan_dewasa": mingguan_dewasa,
+        "mingguan_total": mingguan_anak + mingguan_dewasa,
         "bulanan_anak": bulanan_anak,
         "bulanan_dewasa": bulanan_dewasa,
         "bulanan_total": bulanan_anak + bulanan_dewasa,
@@ -338,6 +338,7 @@ def build_recap_dataframe(
                 "Jumlah Pasien": res_a["jml_anak"],
                 "Dosis IU/kgBB": res_a["dosis_anak"],
                 "BB Rata-rata (kg)": res_a["bb_anak"],
+                "Kebutuhan Mingguan (IU)": res_a["mingguan_anak"],
                 "Kebutuhan Bulanan (IU)": res_a["bulanan_anak"],
                 "Kebutuhan Tahunan (IU)": res_a["tahunan_anak"],
             }
@@ -349,6 +350,7 @@ def build_recap_dataframe(
                 "Jumlah Pasien": res_a["jml_dewasa"],
                 "Dosis IU/kgBB": res_a["dosis_dewasa"],
                 "BB Rata-rata (kg)": res_a["bb_dewasa"],
+                "Kebutuhan Mingguan (IU)": res_a["mingguan_dewasa"],
                 "Kebutuhan Bulanan (IU)": res_a["bulanan_dewasa"],
                 "Kebutuhan Tahunan (IU)": res_a["tahunan_dewasa"],
             }
@@ -360,6 +362,7 @@ def build_recap_dataframe(
                 "Jumlah Pasien": res_a["jml_anak"] + res_a["jml_dewasa"],
                 "Dosis IU/kgBB": None,
                 "BB Rata-rata (kg)": None,
+                "Kebutuhan Mingguan (IU)": res_a["mingguan_total"],
                 "Kebutuhan Bulanan (IU)": res_a["bulanan_total"],
                 "Kebutuhan Tahunan (IU)": res_a["tahunan_total"],
             }
@@ -373,6 +376,7 @@ def build_recap_dataframe(
                 "Jumlah Pasien": res_b["jml_anak"],
                 "Dosis IU/kgBB": res_b["dosis_anak"],
                 "BB Rata-rata (kg)": res_b["bb_anak"],
+                "Kebutuhan Mingguan (IU)": res_b["mingguan_anak"],
                 "Kebutuhan Bulanan (IU)": res_b["bulanan_anak"],
                 "Kebutuhan Tahunan (IU)": res_b["tahunan_anak"],
             }
@@ -384,6 +388,7 @@ def build_recap_dataframe(
                 "Jumlah Pasien": res_b["jml_dewasa"],
                 "Dosis IU/kgBB": res_b["dosis_dewasa"],
                 "BB Rata-rata (kg)": res_b["bb_dewasa"],
+                "Kebutuhan Mingguan (IU)": res_b["mingguan_dewasa"],
                 "Kebutuhan Bulanan (IU)": res_b["bulanan_dewasa"],
                 "Kebutuhan Tahunan (IU)": res_b["tahunan_dewasa"],
             }
@@ -395,6 +400,7 @@ def build_recap_dataframe(
                 "Jumlah Pasien": res_b["jml_anak"] + res_b["jml_dewasa"],
                 "Dosis IU/kgBB": None,
                 "BB Rata-rata (kg)": None,
+                "Kebutuhan Mingguan (IU)": res_b["mingguan_total"],
                 "Kebutuhan Bulanan (IU)": res_b["bulanan_total"],
                 "Kebutuhan Tahunan (IU)": res_b["tahunan_total"],
             }
@@ -434,20 +440,20 @@ def plot_single_factor_chart(
         x - width / 2,
         bulanan,
         width,
-        label="Kebutuhan Bulanan (30 Hari)",
+        label="Kebutuhan Bulanan (4 Minggu)",
         color=color_palette[0],
     )
     ax.bar(
         x + width / 2,
         tahunan,
         width,
-        label="Kebutuhan Tahunan (365 Hari)",
+        label="Kebutuhan Tahunan (52 Minggu)",
         color=color_palette[1],
     )
 
     ax.set_title(
-        f"Estimasi Kebutuhan {factor_name} Bulanan & Tahunan Berdasarkan Kelompok Usia",
-        fontsize=12,
+        f"Estimasi Kebutuhan {factor_name} Bulanan & Tahunan Berdasarkan Kelompok Usia (Asumsi 1x/Minggu)",
+        fontsize=11.5,
         fontweight="bold",
         pad=14,
     )
@@ -472,7 +478,7 @@ def plot_comparison_chart(
     res_a: Optional[Dict[str, float]], res_b: Optional[Dict[str, float]]
 ) -> plt.Figure:
     """Grafik perbandingan total kebutuhan FVIII dan FIX (Bulanan & Tahunan)."""
-    periods = ["Kebutuhan Bulanan (30 Hari)", "Kebutuhan Tahunan (365 Hari)"]
+    periods = ["Kebutuhan Bulanan (4 Minggu)", "Kebutuhan Tahunan (52 Minggu)"]
     fviii_vals = [
         res_a["bulanan_total"] if res_a else 0.0,
         res_a["tahunan_total"] if res_a else 0.0,
@@ -502,8 +508,8 @@ def plot_comparison_chart(
     )
 
     ax.set_title(
-        "Perbandingan Total Estimasi Kebutuhan Faktor VIII (FVIII) vs Faktor IX (FIX)",
-        fontsize=13,
+        "Perbandingan Total Estimasi Kebutuhan Faktor VIII (FVIII) vs Faktor IX (FIX) — Asumsi 1x/Minggu",
+        fontsize=12,
         fontweight="bold",
         pad=15,
     )
@@ -611,7 +617,7 @@ def generate_excel_report(
             ws.write(
                 3,
                 0,
-                "Catatan: Estimasi berdasarkan asumsi pemberian 1x/hari (30 hari/bulan, 365 hari/tahun). Wajib divalidasi tenaga medis.",
+                "Catatan: Estimasi berdasarkan asumsi pemberian 1x/minggu (4 minggu/bulan, 52 minggu/tahun). Wajib divalidasi tenaga medis.",
                 note_fmt,
             )
 
@@ -653,6 +659,7 @@ def generate_excel_report(
                         "Jumlah Pasien",
                         "Dosis IU/kgBB",
                         "BB Rata-rata (kg)",
+                        "Kebutuhan Mingguan (IU)",
                         "Kebutuhan Bulanan (IU)",
                         "Kebutuhan Tahunan (IU)",
                     ):
@@ -694,27 +701,27 @@ def generate_excel_report(
                     "Jumlah Pasien": res["jml_anak"],
                     f"Dosis {factor_label} (IU/kgBB)": res["dosis_anak"],
                     "Rata-rata Berat Badan (kg)": res["bb_anak"],
-                    f"Kebutuhan {factor_label} Harian (IU)": res["harian_anak"],
-                    f"Kebutuhan {factor_label} Bulanan - 30 Hari (IU)": res["bulanan_anak"],
-                    f"Kebutuhan {factor_label} Tahunan - 365 Hari (IU)": res["tahunan_anak"],
+                    f"Kebutuhan {factor_label} Mingguan (IU)": res["mingguan_anak"],
+                    f"Kebutuhan {factor_label} Bulanan - 4 Minggu (IU)": res["bulanan_anak"],
+                    f"Kebutuhan {factor_label} Tahunan - 52 Minggu (IU)": res["tahunan_anak"],
                 },
                 {
                     "Kelompok Pasien": "Pasien Dewasa (>= 18 Tahun)",
                     "Jumlah Pasien": res["jml_dewasa"],
                     f"Dosis {factor_label} (IU/kgBB)": res["dosis_dewasa"],
                     "Rata-rata Berat Badan (kg)": res["bb_dewasa"],
-                    f"Kebutuhan {factor_label} Harian (IU)": res["harian_dewasa"],
-                    f"Kebutuhan {factor_label} Bulanan - 30 Hari (IU)": res["bulanan_dewasa"],
-                    f"Kebutuhan {factor_label} Tahunan - 365 Hari (IU)": res["tahunan_dewasa"],
+                    f"Kebutuhan {factor_label} Mingguan (IU)": res["mingguan_dewasa"],
+                    f"Kebutuhan {factor_label} Bulanan - 4 Minggu (IU)": res["bulanan_dewasa"],
+                    f"Kebutuhan {factor_label} Tahunan - 52 Minggu (IU)": res["tahunan_dewasa"],
                 },
                 {
                     "Kelompok Pasien": f"TOTAL KEBUTUHAN {factor_label}",
                     "Jumlah Pasien": res["jml_anak"] + res["jml_dewasa"],
                     f"Dosis {factor_label} (IU/kgBB)": None,
                     "Rata-rata Berat Badan (kg)": None,
-                    f"Kebutuhan {factor_label} Harian (IU)": res["harian_total"],
-                    f"Kebutuhan {factor_label} Bulanan - 30 Hari (IU)": res["bulanan_total"],
-                    f"Kebutuhan {factor_label} Tahunan - 365 Hari (IU)": res["tahunan_total"],
+                    f"Kebutuhan {factor_label} Mingguan (IU)": res["mingguan_total"],
+                    f"Kebutuhan {factor_label} Bulanan - 4 Minggu (IU)": res["bulanan_total"],
+                    f"Kebutuhan {factor_label} Tahunan - 52 Minggu (IU)": res["tahunan_total"],
                 },
             ]
             df_detail = pd.DataFrame(detail_rows)
@@ -776,8 +783,8 @@ def generate_excel_report(
             {"Kategori": "Input Hemofilia B", "Parameter": "Dosis Faktor IX Dewasa (IU/kgBB)", "Nilai": res_b["dosis_dewasa"] if res_b else "Belum diisi", "Keterangan": "Input simulasi pengguna (Dewasa)"},
             {"Kategori": "Input Hemofilia B", "Parameter": "Rata-rata Berat Badan Anak Hemofilia B (kg)", "Nilai": res_b["bb_anak"] if res_b else "Belum diisi", "Keterangan": "Input simulasi pengguna"},
             {"Kategori": "Input Hemofilia B", "Parameter": "Rata-rata Berat Badan Dewasa Hemofilia B (kg)", "Nilai": res_b["bb_dewasa"] if res_b else "Belum diisi", "Keterangan": "Input simulasi pengguna"},
-            {"Kategori": "Asumsi Perhitungan", "Parameter": "Frekuensi Pemberian Dosis", "Nilai": "1 kali per hari", "Keterangan": "Asumsi standar simulasi (bukan regimen klinis baku)"},
-            {"Kategori": "Asumsi Perhitungan", "Parameter": "Konversi Hari Bulanan & Tahunan", "Nilai": "30 hari / 365 hari", "Keterangan": "Bulanan = Harian x 30; Tahunan = Harian x 365"},
+            {"Kategori": "Asumsi Perhitungan", "Parameter": "Frekuensi Pemberian Dosis", "Nilai": "1 kali per minggu", "Keterangan": "Asumsi standar simulasi (bukan regimen klinis baku)"},
+            {"Kategori": "Asumsi Perhitungan", "Parameter": "Konversi Minggu Bulanan & Tahunan", "Nilai": "4 minggu / 52 minggu", "Keterangan": "Bulanan = Mingguan x 4; Tahunan = Mingguan x 52"},
         ]
         df_params = pd.DataFrame(param_rows)
         p_row = 5
@@ -833,8 +840,8 @@ with col_info:
 
 st.warning(
     "⚠️ **Catatan Penting Simulasi:** Nilai dosis (IU/kgBB) dan rata-rata berat badan (kg) merupakan **parameter simulasi** "
-    "yang wajib ditetapkan dan divalidasi oleh tenaga medis. Perhitungan ini menggunakan **asumsi pemberian dosis 1 kali setiap hari** "
-    "(30 hari untuk bulanan, 365 hari untuk tahunan). Perubahan frekuensi pemberian akan mengubah kebutuhan obat secara proporsional. "
+    "yang wajib ditetapkan dan divalidasi oleh tenaga medis. Perhitungan ini menggunakan **asumsi pemberian dosis 1 kali setiap minggu** "
+    "(4 minggu untuk bulanan, 52 minggu untuk tahunan). Perubahan frekuensi pemberian akan mengubah kebutuhan obat secara proporsional. "
     "Hasil ini adalah estimasi perencanaan logistik, **bukan kebutuhan klinis aktual atau rekomendasi regimen terapi individual**."
 )
 
@@ -1032,15 +1039,20 @@ def render_factor_summary(
     m5.metric("Rata-rata BB Anak", f"{fmt_param(res['bb_anak'])} kg")
     m6.metric("Rata-rata BB Dewasa", f"{fmt_param(res['bb_dewasa'])} kg")
 
-    st.markdown(f"#### Estimasi Kebutuhan Obat {factor_name} (Asumsi 1x Pemberian/Hari)")
+    st.markdown(f"#### Estimasi Kebutuhan Obat {factor_name} (Asumsi 1x Pemberian/Minggu)")
+    w1, w2, w3 = st.columns(3)
+    w1.metric("Kebutuhan Mingguan Anak (1x/mgg)", fmt_iu_bulat(res["mingguan_anak"]))
+    w2.metric("Kebutuhan Mingguan Dewasa (1x/mgg)", fmt_iu_bulat(res["mingguan_dewasa"]))
+    w3.metric(f"TOTAL {factor_name} MINGGUAN", fmt_iu_bulat(res["mingguan_total"]))
+
     k1, k2, k3 = st.columns(3)
-    k1.metric("Kebutuhan Bulanan Anak (30 hr)", fmt_iu_bulat(res["bulanan_anak"]))
-    k2.metric("Kebutuhan Bulanan Dewasa (30 hr)", fmt_iu_bulat(res["bulanan_dewasa"]))
+    k1.metric("Kebutuhan Bulanan Anak (4 mgg)", fmt_iu_bulat(res["bulanan_anak"]))
+    k2.metric("Kebutuhan Bulanan Dewasa (4 mgg)", fmt_iu_bulat(res["bulanan_dewasa"]))
     k3.metric(f"TOTAL {factor_name} BULANAN", fmt_iu_bulat(res["bulanan_total"]))
 
     t1, t2, t3 = st.columns(3)
-    t1.metric("Kebutuhan Tahunan Anak (365 hr)", fmt_iu_bulat(res["tahunan_anak"]))
-    t2.metric("Kebutuhan Tahunan Dewasa (365 hr)", fmt_iu_bulat(res["tahunan_dewasa"]))
+    t1.metric("Kebutuhan Tahunan Anak (52 mgg)", fmt_iu_bulat(res["tahunan_anak"]))
+    t2.metric("Kebutuhan Tahunan Dewasa (52 mgg)", fmt_iu_bulat(res["tahunan_dewasa"]))
     t3.metric(f"TOTAL {factor_name} TAHUNAN", fmt_iu_bulat(res["tahunan_total"]))
 
 
@@ -1054,9 +1066,10 @@ with tab1:
     with col_d1:
         st.markdown("##### 🅰️ Ringkasan Hemofilia A (Faktor VIII)")
         if res_a:
-            a_m1, a_m2 = st.columns(2)
-            a_m1.metric("Total Kebutuhan FVIII Bulanan", fmt_iu_bulat(res_a["bulanan_total"]))
-            a_m2.metric("Total Kebutuhan FVIII Tahunan", fmt_iu_bulat(res_a["tahunan_total"]))
+            a_m1, a_m2, a_m3 = st.columns(3)
+            a_m1.metric("Total FVIII Mingguan", fmt_iu_bulat(res_a["mingguan_total"]))
+            a_m2.metric("Total FVIII Bulanan", fmt_iu_bulat(res_a["bulanan_total"]))
+            a_m3.metric("Total FVIII Tahunan", fmt_iu_bulat(res_a["tahunan_total"]))
             st.caption(
                 f"Anak: {fmt_ribuan_bulat(res_a['jml_anak'])} org (Dosis {fmt_param(res_a['dosis_anak'])} IU/kg) | "
                 f"Dewasa: {fmt_ribuan_bulat(res_a['jml_dewasa'])} org (Dosis {fmt_param(res_a['dosis_dewasa'])} IU/kg)"
@@ -1067,9 +1080,10 @@ with tab1:
     with col_d2:
         st.markdown("##### 🅱️ Ringkasan Hemofilia B (Faktor IX)")
         if res_b:
-            b_m1, b_m2 = st.columns(2)
-            b_m1.metric("Total Kebutuhan FIX Bulanan", fmt_iu_bulat(res_b["bulanan_total"]))
-            b_m2.metric("Total Kebutuhan FIX Tahunan", fmt_iu_bulat(res_b["tahunan_total"]))
+            b_m1, b_m2, b_m3 = st.columns(3)
+            b_m1.metric("Total FIX Mingguan", fmt_iu_bulat(res_b["mingguan_total"]))
+            b_m2.metric("Total FIX Bulanan", fmt_iu_bulat(res_b["bulanan_total"]))
+            b_m3.metric("Total FIX Tahunan", fmt_iu_bulat(res_b["tahunan_total"]))
             st.caption(
                 f"Anak: {fmt_ribuan_bulat(res_b['jml_anak'])} org (Dosis {fmt_param(res_b['dosis_anak'])} IU/kg) | "
                 f"Dewasa: {fmt_ribuan_bulat(res_b['jml_dewasa'])} org (Dosis {fmt_param(res_b['dosis_dewasa'])} IU/kg)"
@@ -1138,6 +1152,7 @@ with tab4:
             "Jumlah Pasien",
             "Dosis IU/kgBB",
             "BB Rata-rata (kg)",
+            "Kebutuhan Mingguan (IU)",
             "Kebutuhan Bulanan (IU)",
             "Kebutuhan Tahunan (IU)",
         ]
@@ -1185,9 +1200,9 @@ with tab5:
         st.markdown(
             """
             File Excel (`.xlsx`) yang dihasilkan mencakup **4 lembar kerja (sheet)**:
-            1. **Ringkasan Simulasi**: Perbandingan kebutuhan bulanan dan tahunan FVIII dan FIX.
-            2. **Rincian Hemofilia A**: Detail perhitungan harian, bulanan, dan tahunan Faktor VIII.
-            3. **Rincian Hemofilia B**: Detail perhitungan harian, bulanan, dan tahunan Faktor IX.
+            1. **Ringkasan Simulasi**: Perbandingan kebutuhan mingguan, bulanan (4 minggu), dan tahunan (52 minggu) FVIII dan FIX.
+            2. **Rincian Hemofilia A**: Detail perhitungan mingguan, bulanan, dan tahunan Faktor VIII.
+            3. **Rincian Hemofilia B**: Detail perhitungan mingguan, bulanan, dan tahunan Faktor IX.
             4. **Parameter Simulasi**: Dokumentasi filter cabang, populasi pasien, dosis, berat badan, dan asumsi simulasi.
             """
         )
