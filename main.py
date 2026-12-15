@@ -263,6 +263,7 @@ FULL_MENU_ITEMS = {
     "🗺️ Distribusi Hemofilia per Cabang": "06_distribusi_pasien.py",
     "🗺️ Rekapitulasi per Provinsi (Berdasarkan Domisili)": "07_rekap_propinsi.py",
     "🗺️ Distribusi Hemofilia per RS Penangan": "08_distribusi_rs.py",
+    "📝 Simulasi Kebutuhan Faktor Pembekuan": "09_simulasi_faktor.py",
 }
 
 FULL_ICONS = [
